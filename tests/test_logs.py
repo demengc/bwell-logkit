@@ -76,15 +76,20 @@ class TestLogSession:
         assert session.metadata["user"] == "test_user"
 
     def test_records_property_returns_copy(self, sample_records):
-        """Test that records property returns a copy."""
+        """Test that records property returns immutable tuple."""
         session = LogSession(sample_records)
-        records_copy = session.records
+        records_tuple = session.records
 
-        # Modify the copy
-        records_copy[0]["modified"] = True
+        # Verify it's a tuple (immutable)
+        assert isinstance(records_tuple, tuple)
+        assert len(records_tuple) == len(sample_records)
 
-        # Original should be unchanged
-        assert "modified" not in session.records[0]
+        # Individual records can be modified for user's use,
+        # but modifying them doesn't affect internal state
+        if len(records_tuple) > 0:
+            test_record = records_tuple[0]
+            test_record["modified"] = True
+            assert "modified" not in session.records[0]
 
     def test_metadata_property_returns_copy(self, sample_records):
         """Test that metadata property returns a copy."""

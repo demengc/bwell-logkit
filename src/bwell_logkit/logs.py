@@ -3,10 +3,10 @@ Core LogSession and SceneView classes for bWell log analysis.
 """
 
 import bisect
-import copy
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
+
+import orjson
 
 from .exceptions import SceneNotFoundError
 from .extractor import LogSessionExtractor, SceneViewExtractor
@@ -17,35 +17,29 @@ if TYPE_CHECKING:
     import pandas as pd
 
 
-def _freeze(obj: Any) -> Any:
-    """Freeze unhashable types."""
-    if isinstance(obj, Mapping):
-        # For dicts: produce a frozenset of (key, frozen_value) pairs
-        return frozenset((key, _freeze(val)) for key, val in obj.items())
-    elif isinstance(obj, Sequence) and not isinstance(obj, (str, bytes)):
-        # For lists/tuples: produce a tuple of frozen elements
-        return tuple(_freeze(item) for item in obj)
-    else:
-        # Primitives stay as-is
-        return obj
-
-
 def _clean_records(records: list[LogRecord]) -> list[LogRecord]:
-    """Clean and deduplicate records."""
-    seen = set()
-    cleaned = []
+    """Clean and deduplicate records using JSON-based hashing.
+
+    Uses orjson for fast serialization and deduplication.
+    Records are considered duplicates if they have identical content
+    (excluding the 'ID' field).
+    """
+    seen: set[bytes] = set()
+    cleaned: list[LogRecord] = []
 
     for rec in records:
-        # Make a shallow copy, drop the ID
-        tmp = dict(rec)
-        tmp.pop(RecordFields.ID, None)
+        # Create copy without ID for deduplication
+        tmp = {k: v for k, v in rec.items() if k != RecordFields.ID}
 
-        key = _freeze(tmp)
+        # Serialize to JSON bytes for hashing (orjson is fast)
+        # sort_keys ensures consistent ordering
+        key = orjson.dumps(tmp, option=orjson.OPT_SORT_KEYS)
 
         if key not in seen:
             seen.add(key)
             cleaned.append(rec)
 
+    # Sort by timestamp
     cleaned.sort(key=lambda r: r.get(RecordFields.GAME_TIME_SECS, 0.0))
     return cleaned
 
@@ -88,10 +82,22 @@ class LogSession:
 
         self._extractor: LogSessionExtractor | None = None
 
+        # Cached timestamp list for binary search operations
+        self._timestamps: list[float] | None = None
+
     @property
-    def records(self) -> list[LogRecord]:
-        """Get all records in the session."""
-        return copy.deepcopy(self._records)
+    def records(self) -> tuple[LogRecord, ...]:
+        """Get all records in the session as an immutable tuple.
+
+        Returns a tuple with shallow copies of records for efficient access
+        while preventing modification.
+
+        Returns:
+            Immutable tuple of log records sorted by timestamp. Each record
+            is a shallow copy, so modifying nested structures affects the
+            original, but top-level field changes are isolated.
+        """
+        return tuple(rec.copy() for rec in self._records)
 
     @property
     def metadata(self) -> dict[str, Any]:
@@ -139,6 +145,15 @@ class LogSession:
         if self._scene_manager is None:
             self._scene_manager = SceneManager(self._records)
         return self._scene_manager
+
+    @property
+    def _timestamp_list(self) -> list[float]:
+        """Lazy-loaded timestamp list for binary search operations."""
+        if self._timestamps is None:
+            self._timestamps = [
+                r.get(RecordFields.GAME_TIME_SECS, 0.0) for r in self._records
+            ]
+        return self._timestamps
 
     def list_scenes(self) -> list[str]:
         """
@@ -230,10 +245,9 @@ class LogSession:
         if not self._records:
             return LogSession([], self._metadata, _scene_manager=self._scene_manager)
 
-        timestamps = [r.get(RecordFields.GAME_TIME_SECS, 0.0) for r in self._records]
-
-        start_idx = bisect.bisect_left(timestamps, start)
-        end_idx = bisect.bisect_right(timestamps, end)
+        # Use cached timestamp list for binary search
+        start_idx = bisect.bisect_left(self._timestamp_list, start)
+        end_idx = bisect.bisect_right(self._timestamp_list, end)
 
         filtered_records = self._records[start_idx:end_idx]
 
@@ -377,8 +391,8 @@ class SceneView:
         self._extractor: SceneViewExtractor | None = None
 
     @property
-    def records(self) -> list[LogRecord]:
-        """Get records in this scene."""
+    def records(self) -> tuple[LogRecord, ...]:
+        """Get records in this scene as an immutable tuple."""
         return self._session.records
 
     @property
