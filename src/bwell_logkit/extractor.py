@@ -16,21 +16,30 @@ if TYPE_CHECKING:
 def _flatten_dataframe(df: "pd.DataFrame") -> "pd.DataFrame":
     """Flatten nested dictionaries in DataFrame columns."""
 
-    flattened_data = []
+    if df.empty:
+        return df
 
-    for _, row in df.iterrows():
-        flattened_row = {}
-        for col, value in row.items():
-            # Ensure col is treated as str for dict indexing
-            col_str = str(col)
-            if isinstance(value, dict):
-                for nested_key, nested_value in value.items():
-                    flattened_row[f"{col_str}_{nested_key}"] = nested_value
-            else:
-                flattened_row[col_str] = value
-        flattened_data.append(flattened_row)
+    result_parts = []
 
-    return pd.DataFrame(flattened_data)
+    for col in df.columns:
+        col_str = str(col)
+
+        # Check if column contains dictionaries
+        first_valid = df[col].dropna().iloc[0] if not df[col].dropna().empty else None
+
+        if isinstance(first_valid, dict):
+            # Use json_normalize for this column (vectorized)
+            normalized = pd.json_normalize(df[col].fillna({}))
+            normalized.columns = [
+                f"{col_str}_{subcol}" for subcol in normalized.columns
+            ]
+            normalized.index = df.index  # Preserve original index
+            result_parts.append(normalized)
+        else:
+            # Keep non-dict columns as-is
+            result_parts.append(df[[col]])
+
+    return pd.concat(result_parts, axis=1) if result_parts else pd.DataFrame()
 
 
 class LogSessionExtractor:

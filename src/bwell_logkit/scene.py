@@ -1,5 +1,6 @@
 """Scene management and segmentation for bWell log data."""
 
+import bisect
 from collections import defaultdict
 from typing import Literal, Optional
 
@@ -12,6 +13,8 @@ class SceneManager:
 
     def __init__(self, records: list[LogRecord]):
         self._records = records
+        # Cache timestamps for binary search operations
+        self._timestamps = [r.get(RecordFields.GAME_TIME_SECS, 0.0) for r in records]
         self._scenes = self._build_scene_index()
 
     def _build_scene_index(self) -> dict[str, list[SceneInfo]]:
@@ -86,15 +89,17 @@ class SceneManager:
         return self._scenes[scene_name][instance]
 
     def get_scene_records(self, scene_name: str, instance: int = 0) -> list[LogRecord]:
-        """Get all records within a specific scene instance."""
+        """Get all records within a specific scene instance using binary search."""
+        if not self._records:
+            return []
+
         info = self.get_scene_info(scene_name, instance)
-        return [
-            r
-            for r in self._records
-            if info.start_game_time_secs
-            <= r.get(RecordFields.GAME_TIME_SECS, 0)
-            <= info.end_game_time_secs
-        ]
+
+        # Use cached timestamps for binary search
+        start_idx = bisect.bisect_left(self._timestamps, info.start_game_time_secs)
+        end_idx = bisect.bisect_right(self._timestamps, info.end_game_time_secs)
+
+        return self._records[start_idx:end_idx]
 
     def get_scene_instances(
         self,
