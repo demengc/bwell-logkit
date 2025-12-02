@@ -29,7 +29,7 @@ def _flatten_dataframe(df: "pd.DataFrame") -> "pd.DataFrame":
 
         if isinstance(first_valid, dict):
             # Use json_normalize for this column (vectorized)
-            normalized = pd.json_normalize(df[col].fillna({}))
+            normalized = pd.json_normalize(df[col].fillna({}).tolist())
             normalized.columns = [
                 f"{col_str}_{subcol}" for subcol in normalized.columns
             ]

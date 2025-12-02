@@ -6,7 +6,7 @@ import concurrent.futures
 from pathlib import Path
 from typing import Any
 
-import orjson
+import orjson  # type: ignore[import-not-found]
 
 from .exceptions import LogReadError
 from .logs import LogSession

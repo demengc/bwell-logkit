@@ -6,7 +6,7 @@ import bisect
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any
 
-import orjson
+import orjson  # type: ignore[import-not-found]
 
 from .exceptions import SceneNotFoundError
 from .extractor import LogSessionExtractor, SceneViewExtractor
